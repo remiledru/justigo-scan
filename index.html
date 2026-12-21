@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>JustiGo — essai caméra</title>
+<style>
+  :root {
+    --fond: #0f1720;
+    --carte: #1b2633;
+    --trait: #33455a;
+    --texte: #f2f5f8;
+    --doux: #a9b7c6;
+    --action: #ffd23f;
+    --action-texte: #1a1a1a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fond); color: var(--texte);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 16px; }
+  body { padding: 12px 12px calc(24px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.15rem; margin: 4px 0 2px; }
+  .sous { color: var(--doux); font-size: .85rem; margin: 0 0 12px; }
+
+  .etat { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px;
+    border: 2px solid var(--trait); background: var(--carte); margin-bottom: 10px; font-weight: 600; }
+  .etat .picto { font-size: 1.4rem; line-height: 1; }
+  .etat small { display: block; font-weight: 400; color: var(--doux); }
+  .etat.ok { border-style: solid; }
+  .etat.secours { border-style: dashed; }
+  .etat.erreur { border-style: double; border-width: 4px; }
+
+  .viseur { position: relative; background: #000; border-radius: 12px; overflow: hidden;
+    aspect-ratio: 3 / 4; max-height: 62vh; width: 100%; }
+  .viseur video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .viseur .eclair { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .viseur .eclair.actif { animation: eclair .18s ease-out; }
+  @keyframes eclair { from { opacity: .85; } to { opacity: 0; } }
+  .viseur .attente { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--doux); text-align: center; padding: 20px; }
+
+  .barre { display: flex; gap: 10px; margin: 12px 0; }
+  button, .bouton-fichier { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 16px 14px;
+    cursor: pointer; }
+  .principal { flex: 1; background: var(--action); color: var(--action-texte); font-size: 1.1rem; min-height: 64px; }
+  .principal:disabled { opacity: .45; }
+  .second { background: var(--carte); color: var(--texte); border: 2px solid var(--trait); font-weight: 600; }
+
+  /* Le champ de fichier est DANS le bouton, transparent et étiré : aucun relais de clic. */
+  .bouton-fichier { position: relative; display: flex; align-items: center; justify-content: center;
+    flex: 1; background: var(--action); color: var(--action-texte); font-size: 1.1rem; min-height: 64px; overflow: hidden; }
+  .bouton-fichier input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 100px; }
+
+  .compteur { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    padding: 10px 12px; border-radius: 10px; background: var(--carte); border: 2px solid var(--trait); }
+  .compteur b { font-size: 1.6rem; }
+  .compteur > span { color: var(--doux); font-size: .9rem; text-align: right; }
+
+  .vignettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin: 12px 0; }
+  .vignettes figure { margin: 0; position: relative; }
+  .vignettes img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; display: block;
+    border: 2px solid var(--trait); }
+  .vignettes figcaption { font-size: .7rem; color: var(--doux); text-align: center; margin-top: 2px; }
+  .vignettes .num { position: absolute; top: 4px; left: 4px; background: #000c; color: #fff; border-radius: 6px;
+    padding: 1px 6px; font-size: .75rem; font-weight: 700; }
+
+  details { margin-top: 14px; background: var(--carte); border: 2px solid var(--trait); border-radius: 10px; padding: 10px 12px; }
+  summary { font-weight: 600; cursor: pointer; }
+  pre { white-space: pre-wrap; word-break: break-word; font-size: .78rem; color: var(--doux); margin: 10px 0; }
+
+  .plein { position: fixed; inset: 0; background: #000e; display: none; align-items: center; justify-content: center; z-index: 10; }
+  .plein.ouvert { display: flex; }
+  .plein img { max-width: 100%; max-height: 100%; }
+  .cache { display: none !important; }
+</style>
+</head>
+<body>
+
+<h1>JustiGo — essai caméra</h1>
+<p class="sous">Page d'essai de la phase 1. Rien n'est envoyé : les photos restent sur ce téléphone et disparaissent à la fermeture.</p>
+
+<div id="etat" class="etat" role="status">
+  <span class="picto" id="etatPicto">⏳</span>
+  <div><span id="etatTitre">Démarrage…</span><small id="etatDetail"></small></div>
+</div>
+
+<div class="viseur" id="viseur">
+  <video id="video" playsinline muted autoplay></video>
+  <div class="eclair" id="eclair"></div>
+  <div class="attente" id="attente">Ouverture de la caméra…</div>
+</div>
+
+<div class="barre" id="barreCamera">
+  <button class="principal" id="boutonPhoto" disabled>📸 Photographier</button>
+</div>
+
+<div class="barre cache" id="barreSecours">
+  <label class="bouton-fichier">📷 Prendre en photo
+    <input type="file" id="champSecours" accept="image/*" capture="environment">
+  </label>
+</div>
+
+<div class="compteur">
+  <div><b id="nombre">0</b> photo<span id="pluriel"></span></div>
+  <span id="chrono">Le chronomètre démarre à la première photo.</span>
+</div>
+
+<div class="vignettes" id="vignettes"></div>
+
+<div class="barre">
+  <button class="second" id="boutonBascule">Essayer le mode de secours</button>
+  <button class="second" id="boutonVider">Tout effacer</button>
+</div>
+
+<details>
+  <summary>Diagnostic à copier pour Claude</summary>
+  <pre id="diagnostic"></pre>
+  <button class="second" id="boutonCopier">Copier le diagnostic</button>
+</details>
+
+<div class="plein" id="plein"><img id="pleinImage" alt="Photo en grand"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* Mêmes réglages que l'application actuelle (Script.html) :
+     plus grand côté ramené à 1800 px, JPEG qualité 0,82. */
+  var TAILLE_MAX = 1800;
+  var QUALITE = 0.82;
+  /* Délai au bout duquel une caméra qui ne rend aucune image est déclarée en échec. */
+  var DELAI_SANS_IMAGE_MS = 3000;
+  var VERSION = "essai-1";
+
+  var video = document.getElementById("video");
+  var attente = document.getElementById("attente");
+  var boutonPhoto = document.getElementById("boutonPhoto");
+  var champSecours = document.getElementById("champSecours");
+  var journal = [];
+  var photos = [];
+  var flux = null;
+  var mode = "demarrage";          /* camera | secours */
+  var secoursForce = false;
+  var premierePhoto = 0;
+  var gardien = null;
+
+  function noter(texte) {
+    var t = new Date().toTimeString().slice(0, 8);
+    journal.push(t + " " + texte);
+    if (journal.length > 60) { journal.shift(); }
+    afficherDiagnostic();
+  }
+
+  function afficherEtat(classe, picto, titre, detail) {
+    var e = document.getElementById("etat");
+    e.className = "etat " + classe;
+    document.getElementById("etatPicto").textContent = picto;
+    document.getElementById("etatTitre").textContent = titre;
+    document.getElementById("etatDetail").textContent = detail || "";
+  }
+
+  function afficherDiagnostic() {
+    var piste = flux && flux.getVideoTracks()[0];
+    var reglages = piste && piste.getSettings ? piste.getSettings() : {};
+    var lignes = [
+      "Page : " + VERSION,
+      "Mode : " + mode + (secoursForce ? " (forcé)" : ""),
+      "Navigateur : " + navigator.userAgent,
+      "Installée sur l'écran d'accueil : " +
+        ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true ? "oui" : "non"),
+      "Contexte sécurisé (HTTPS) : " + (window.isSecureContext ? "oui" : "non"),
+      "getUserMedia disponible : " + (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? "oui" : "non"),
+      "Flux caméra : " + (reglages.width ? reglages.width + " x " + reglages.height : "aucun"),
+      "Photos : " + photos.length +
+        (photos.length ? " — poids moyen " + Math.round(photos.reduce(function (s, p) { return s + p.octets; }, 0) / photos.length / 1024) + " Ko" : ""),
+      "Durée 1re → dernière photo : " + (photos.length > 1 ? ((photos[photos.length - 1].instant - premierePhoto) / 1000).toFixed(1) + " s" : "—"),
+      "",
+      "Journal :"
+    ].concat(journal);
+    document.getElementById("diagnostic").textContent = lignes.join("\n");
+  }
+
+  /* ---------- Caméra intégrée ---------- */
+
+  function arreterFlux() {
+    if (gardien) { clearTimeout(gardien); gardien = null; }
+    if (flux) {
+      flux.getTracks().forEach(function (p) { p.stop(); });
+      flux = null;
+    }
+    video.srcObject = null;
+  }
+
+  function demarrerCamera() {
+    if (secoursForce) { return; }
+
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      passerEnSecours("La caméra intégrée n'est pas disponible dans ce navigateur.");
+      return;
+    }
+
+    arreterFlux();
+    attente.textContent = "Ouverture de la caméra…";
+    attente.classList.remove("cache");
+    boutonPhoto.disabled = true;
+    afficherEtat("", "⏳", "Ouverture de la caméra…", "Accepte la demande d'autorisation si elle apparaît.");
+    noter("Demande de caméra");
+
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 3840 },
+        height: { ideal: 2160 }
+      }
+    }).then(function (f) {
+      if (secoursForce) { f.getTracks().forEach(function (p) { p.stop(); }); return; }
+      flux = f;
+      video.srcObject = f;
+      noter("Flux obtenu");
+
+      /* Une caméra peut être accordée et pourtant ne jamais rendre d'image
+         (écran noir, flux figé). On attend une vraie image avant de dire que ça marche. */
+      gardien = setTimeout(function () {
+        if (!video.videoWidth) {
+          noter("Aucune image après " + DELAI_SANS_IMAGE_MS + " ms");
+          passerEnSecours("La caméra s'est ouverte mais ne rend aucune image.");
+        }
+      }, DELAI_SANS_IMAGE_MS);
+
+      var prete = function () {
+        if (!video.videoWidth || mode === "camera") { return; }
+        if (gardien) { clearTimeout(gardien); gardien = null; }
+        mode = "camera";
+        attente.classList.add("cache");
+        boutonPhoto.disabled = false;
+        afficherEtat("ok", "✅", "Caméra intégrée", "Appuie sur Photographier autant de fois que tu veux.");
+        noter("Première image : " + video.videoWidth + " x " + video.videoHeight);
+      };
+      video.addEventListener("loadeddata", prete);
+      video.addEventListener("playing", prete);
+      var lecture = video.play();
+      if (lecture && lecture.catch) { lecture.catch(function (e) { noter("Lecture refusée : " + e.name); }); }
+
+      f.getVideoTracks()[0].addEventListener("ended", function () {
+        noter("Flux interrompu par le système");
+        if (!document.hidden && !secoursForce) { demarrerCamera(); }
+      });
+    }).catch(function (e) {
+      noter("Caméra refusée : " + e.name + " — " + e.message);
+      var raison = e.name === "NotAllowedError"
+        ? "L'autorisation caméra a été refusée."
+        : e.name === "NotFoundError"
+          ? "Aucune caméra trouvée."
+          : "La caméra n'a pas pu s'ouvrir (" + e.name + ").";
+      passerEnSecours(raison);
+    });
+  }
+
+  function passerEnSecours(raison) {
+    arreterFlux();
+    mode = "secours";
+    document.getElementById("barreCamera").classList.add("cache");
+    document.getElementById("barreSecours").classList.remove("cache");
+    document.getElementById("viseur").classList.add("cache");
+    afficherEtat("secours", "🛟", "Mode de secours", raison + " L'appareil photo du téléphone prend le relais.");
+    document.getElementById("boutonBascule").textContent = "Réessayer la caméra intégrée";
+    noter("Passage en secours : " + raison);
+  }
+
+  function revenirCamera() {
+    secoursForce = false;
+    mode = "demarrage";
+    document.getElementById("barreCamera").classList.remove("cache");
+    document.getElementById("barreSecours").classList.add("cache");
+    document.getElementById("viseur").classList.remove("cache");
+    document.getElementById("boutonBascule").textContent = "Essayer le mode de secours";
+    demarrerCamera();
+  }
+
+  /* ---------- Réduction et enregistrement d'une photo ---------- */
+
+  function reduire(source, largeur, hauteur) {
+    var ratio = Math.min(1, TAILLE_MAX / Math.max(largeur, hauteur));
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(largeur * ratio));
+    canvas.height = Math.max(1, Math.round(hauteur * ratio));
+    canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+    return new Promise(function (resoudre) {
+      canvas.toBlob(function (blob) {
+        resoudre({ blob: blob, largeur: canvas.width, hauteur: canvas.height });
+      }, "image/jpeg", QUALITE);
+    });
+  }
+
+  function ajouterPhoto(resultat, origine) {
+    if (!resultat || !resultat.blob) { noter("Photo vide (" + origine + ")"); return; }
+    var instant = Date.now();
+    if (!photos.length) { premierePhoto = instant; }
+    var photo = {
+      url: URL.createObjectURL(resultat.blob),
+      octets: resultat.blob.size,
+      largeur: resultat.largeur,
+      hauteur: resultat.hauteur,
+      instant: instant
+    };
+    photos.push(photo);
+
+    var figure = document.createElement("figure");
+    var img = document.createElement("img");
+    img.src = photo.url;
+    img.alt = "Photo " + photos.length;
+    img.addEventListener("click", function () {
+      document.getElementById("pleinImage").src = photo.url;
+      document.getElementById("plein").classList.add("ouvert");
+    });
+    var num = document.createElement("span");
+    num.className = "num";
+    num.textContent = photos.length;
+    var legende = document.createElement("figcaption");
+    legende.textContent = photo.largeur + "×" + photo.hauteur + " · " + Math.round(photo.octets / 1024) + " Ko";
+    figure.appendChild(img); figure.appendChild(num); figure.appendChild(legende);
+    document.getElementById("vignettes").appendChild(figure);
+
+    document.getElementById("nombre").textContent = photos.length;
+    document.getElementById("pluriel").textContent = photos.length > 1 ? "s" : "";
+    document.getElementById("chrono").textContent = photos.length > 1
+      ? photos.length + " photos en " + ((instant - premierePhoto) / 1000).toFixed(1) + " s"
+      : "Chronomètre lancé.";
+    noter("Photo " + photos.length + " (" + origine + ") " + legende.textContent);
+  }
+
+  boutonPhoto.addEventListener("click", function () {
+    if (mode !== "camera" || !video.videoWidth) { return; }
+    var eclair = document.getElementById("eclair");
+    eclair.classList.remove("actif"); void eclair.offsetWidth; eclair.classList.add("actif");
+    if (navigator.vibrate) { navigator.vibrate(30); }
+    reduire(video, video.videoWidth, video.videoHeight).then(function (r) { ajouterPhoto(r, "caméra"); });
+  });
+
+  champSecours.addEventListener("change", function () {
+    var fichier = champSecours.files && champSecours.files[0];
+    champSecours.value = "";
+    if (!fichier) { noter("Retour de l'appareil photo sans fichier"); return; }
+    var decoder = typeof createImageBitmap === "function"
+      ? createImageBitmap(fichier, { imageOrientation: "from-image" }).catch(function () { return createImageBitmap(fichier); })
+      : Promise.reject(new Error("createImageBitmap absent"));
+    decoder.then(function (image) {
+      return reduire(image, image.width, image.height);
+    }).catch(function () {
+      /* Décodage de secours par une balise image. */
+      return new Promise(function (resoudre, rejeter) {
+        var img = new Image();
+        var url = URL.createObjectURL(fichier);
+        img.onload = function () { URL.revokeObjectURL(url); resoudre(reduire(img, img.naturalWidth, img.naturalHeight)); };
+        img.onerror = function () { URL.revokeObjectURL(url); rejeter(new Error("image illisible")); };
+        img.src = url;
+      });
+    }).then(function (r) { ajouterPhoto(r, "secours"); })
+      .catch(function (e) { noter("Photo illisible : " + e.message); });
+  });
+
+  /* ---------- Boutons annexes ---------- */
+
+  document.getElementById("boutonBascule").addEventListener("click", function () {
+    if (mode === "secours") { revenirCamera(); return; }
+    secoursForce = true;
+    passerEnSecours("Mode de secours demandé à la main.");
+  });
+
+  document.getElementById("boutonVider").addEventListener("click", function () {
+    photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+    photos = []; premierePhoto = 0;
+    document.getElementById("vignettes").textContent = "";
+    document.getElementById("nombre").textContent = "0";
+    document.getElementById("pluriel").textContent = "";
+    document.getElementById("chrono").textContent = "Le chronomètre démarre à la première photo.";
+    noter("Photos effacées");
+  });
+
+  document.getElementById("plein").addEventListener("click", function () {
+    document.getElementById("plein").classList.remove("ouvert");
+  });
+
+  document.getElementById("boutonCopier").addEventListener("click", function () {
+    var texte = document.getElementById("diagnostic").textContent;
+    var fini = function (ok) { document.getElementById("boutonCopier").textContent = ok ? "Copié ✔" : "Copie impossible : sélectionne le texte à la main"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texte).then(function () { fini(true); }, function () { fini(false); });
+    } else { fini(false); }
+  });
+
+  /* La caméra est rendue au système quand la page passe en arrière-plan,
+     puis redemandée au retour : c'est ce qui évite un flux figé sur iPhone. */
+  document.addEventListener("visibilitychange", function () {
+    if (secoursForce || mode === "secours") { return; }
+    if (document.hidden) {
+      noter("Page en arrière-plan : caméra relâchée");
+      arreterFlux(); mode = "demarrage"; boutonPhoto.disabled = true;
+    } else {
+      noter("Retour au premier plan");
+      demarrerCamera();
+    }
+  });
+
+  noter("Page chargée");
+  demarrerCamera();
+})();
+</script>
+</body>
+</html>
